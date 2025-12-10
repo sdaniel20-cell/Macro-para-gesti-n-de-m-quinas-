@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Control de Máquinas - Fichas y Planes</title>
+<style>
+    body{font-family:Arial,Helvetica,sans-serif;margin:16px;}
+    h1{color:#2c3e50}
+    .section{border:1px solid #ddd;padding:14px;border-radius:8px;margin-bottom:18px}
+    label{font-weight:600}
+    input,button,select,textarea{padding:8px;margin-top:8px;display:block;width:100%;box-sizing:border-box}
+    table{width:100%;border-collapse:collapse;margin-top:12px}
+    th,td{border:1px solid #ccc;padding:8px}
+    .tabla-mantenimiento th,.tabla-mantenimiento td{border:1px solid #aaa;padding:8px;text-align:center}
+    .tabla-mantenimiento th{background:#f8f9fa}
+    .datos-ficha{margin-top:10px;line-height:1.5}
+    .btn{display:inline-block;padding:8px 12px;margin:6px 6px;cursor:pointer;border-radius:4px;border:1px solid #bbb;background:#f5f5f5}
+    .btn-primary{background:#2c7be5;color:#fff;border-color:#2466c8}
+    .btn-danger{background:#e74c3c;color:#fff;border-color:#c0392b}
+    .hidden{display:none}
+    .resultado{margin-top:12px}
+    .actions {white-space:nowrap;}
+    @media(min-width:640px){ input,button,select,textarea{width:auto} }
+</style>
+</head>
+<body>
+<h1>Control de Máquinas - Fichas Técnicas y Planes</h1>
+
+<div class="section">
+  <h2>Agregar nueva máquina</h2>
+  <label>Nombre</label><input id="nombre" placeholder="Ej. Conformadora"/>
+  <label>Código</label><input id="codigo" placeholder="Ej. P-011"/>
+  <button class="btn" onclick="agregarMaquina()">Agregar Máquina</button>
+</div>
+
+<div class="section">
+  <h2>Consultar máquina</h2>
+  <label>Buscar por nombre, código o registro</label>
+  <input id="busqueda" placeholder="Escribe nombre, código o número de registro"/>
+  <div style="margin-top:8px">
+    <button class="btn btn-primary" onclick="consultarMaquina()">Buscar</button>
+    <button class="btn" onclick="mostrarBD()">Mostrar Base de Datos</button>
+    <button class="btn" onclick="limpiarConsulta()">Limpiar</button>
+  </div>
+  <div id="resultadoConsulta" class="resultado"></div>
+</div>
+
+<div class="section">
+  <h2>Base de datos (máquinas registradas)</h2>
+  <div id="tablaBD"></div>
+</div>
+
+<div id="fichaTecnica" class="section hidden"></div>
+<div id="planMantenimiento" class="section hidden"></div>
+
+<script>
+/* === Base de máquinas (registro, nombre, código) === */
+const bdFija = [
+{ nombre: "Conformadora", codigo: "P-001", registro: 1 },
+{ nombre: "Prensa hidráulica", codigo: "P-002", registro: 2 },
+{ nombre: "Pespunte", codigo: "P-003", registro: 3 },
+{ nombre: "Prensa neumática", codigo: "P-004", registro: 4 },
+{ nombre: "Montar talón", codigo: "P-005", registro: 5 },
+{ nombre: "Cortar de puente", codigo: "P-006", registro: 6 },
+{ nombre: "Flejadora", codigo: "P-007", registro: 7 },
+{ nombre: "Cardar", codigo: "P-008", registro: 8 },
+{ nombre: "Pespunte", codigo: "P-009", registro: 9 },
+{ nombre: "Hojillar", codigo: "P-010", registro: 10 }
+];
+
+let bd = JSON.parse(localStorage.getItem('bdMaquinas')||'null');
+if(!bd){ bd = [...bdFija]; localStorage.setItem('bdMaquinas', JSON.stringify(bd)); }
+function guardarBD(){ localStorage.setItem('bdMaquinas', JSON.stringify(bd)); }
+
+function mostrarBD(){
+  const cont = document.getElementById('tablaBD');
+  let html = '<table><tr><th>Registro</th><th>Nombre</th><th>Código</th><th>Acciones</th></tr>';
+  bd.forEach(m=>{
+    html += `<tr>
+      <td>${m.registro}</td>
+      <td>${m.nombre}</td>
+      <td>${m.codigo}</td>
+      <td class="actions">
+        <button class="btn" onclick="consultarPorRegistro(${m.registro})">Ver</button>
+        <button class="btn" onclick="editar(${m.registro})">Editar</button>
+        <button class="btn btn-danger" onclick="eliminar(${m.registro})">Eliminar</button>
+      </td>
+    </tr>`;
+  });
+  html += '</table>';
+  cont.innerHTML = html;
+}
+
+/* === Agregar / Editar / Eliminar === */
+function agregarMaquina(){
+  const nombre = document.getElementById('nombre').value.trim();
+  const codigo = document.getElementById('codigo').value.trim();
+  if(!nombre||!codigo){ alert('Ingrese nombre y código'); return; }
+  const registro = bd.length ? Math.max(...bd.map(x=>x.registro))+1 : 1;
+  bd.push({ nombre, codigo, registro });
+  guardarBD(); mostrarBD();
+  document.getElementById('nombre').value=''; document.getElementById('codigo').value='';
+  alert('Máquina agregada (registro '+registro+')');
+}
+
+function editar(registro){
+  const m = bd.find(x=>x.registro===registro);
+  if(!m) return;
+  const n = prompt('Editar nombre', m.nombre);
+  if(n===null) return;
+  const c = prompt('Editar código', m.codigo);
+  if(c===null) return;
+  m.nombre = n.trim()||m.nombre;
+  m.codigo = c.trim()||m.codigo;
+  guardarBD(); mostrarBD();
+}
+
+function eliminar(registro){
+  if(!confirm('¿Eliminar máquina?')) return;
+  bd = bd.filter(x=>x.registro!==registro);
+  guardarBD(); mostrarBD();
+}
+
+/* === Consulta y navegación === */
+let ultimoRegistroConsultado = null;
+function consultarMaquina(){
+  const q = document.getElementById('busqueda').value.trim().toLowerCase();
+  const out = document.getElementById('resultadoConsulta');
+  document.getElementById('fichaTecnica').classList.add('hidden');
+  document.getElementById('planMantenimiento').classList.add('hidden');
+  if(!q){ out.innerHTML="<p style='color:red'>Ingrese un término de búsqueda.</p>"; return; }
+  const resultados = bd.filter(m=>m.nombre.toLowerCase().includes(q)||m.codigo.toLowerCase().includes(q)||m.registro.toString()===q);
+  if(resultados.length===0){ out.innerHTML="<p>No se encontró ninguna máquina.</p>"; return; }
+  const m = resultados[0];
+  ultimoRegistroConsultado = m.registro;
+  out.innerHTML = `
+    <h3>Máquina encontrada</h3>
+    <p><strong>${m.nombre}</strong></p>
+    <p>Código: ${m.codigo} | Registro: ${m.registro}</p>
+    <div>
+      <button class="btn btn-primary" onclick="mostrarFicha(${m.registro})">Ver Ficha Técnica</button>
+      <button class="btn btn-primary" onclick="mostrarMantenimiento(${m.registro})">Ver Plan de Mantenimiento</button>
+      <button class="btn" onclick="limpiarConsulta()">Regresar</button>
+    </div>
+  `;
+  out.scrollIntoView({behavior:'smooth'});
+}
+
+function consultarPorRegistro(registro){
+  const m = bd.find(x=>x.registro===registro);
+  if(!m) return;
+  ultimoRegistroConsultado = registro;
+  document.getElementById('resultadoConsulta').innerHTML = `
+    <h3>Máquina seleccionada</h3>
+    <p><strong>${m.nombre}</strong></p>
+    <p>Código: ${m.codigo} | Registro: ${m.registro}</p>
+    <div>
+      <button class="btn btn-primary" onclick="mostrarFicha(${m.registro})">Ver Ficha Técnica</button>
+      <button class="btn btn-primary" onclick="mostrarMantenimiento(${m.registro})">Ver Plan de Mantenimiento</button>
+      <button class="btn" onclick="limpiarConsulta()">Regresar</button>
+    </div>
+  `;
+  document.getElementById('resultadoConsulta').scrollIntoView({behavior:'smooth'});
+}
+
+function limpiarConsulta(){
+  document.getElementById('resultadoConsulta').innerHTML='';
+  ultimoRegistroConsultado = null;
+  document.getElementById('fichaTecnica').classList.add('hidden');
+  document.getElementById('planMantenimiento').classList.add('hidden');
+}
+
+/* ========== Datos detallados (fichas y planes) ========== */
+/* Los datos a continuación están tomados exactamente de tu contenido proporcionado */
+const datosDetallados = [
+  {
+    registro:1,
+    ficha:`<h2>Máquina: Conformadora (Código: P-001, Registro: 1)</h2>
+    <h3>Ficha Técnica</h3>
+    <div class="datos-ficha">
+        <p><strong>Realizado por:</strong> Kevin Ramirez</p>
+        <p><strong>Fecha de ficha:</strong> 15/11/2025</p>
+        <p><strong>Ubicación:</strong> Planta Principal - Módulo 2</p>
+        <p><strong>Fabricante / Marca:</strong> Elettrotecnica</p>
+        <p><strong>Modelo:</strong> BC 301</p>
+        <p><strong>Características generales:</strong> Peso 7,300 kg | Altura 2,470 mm | Ancho 1,960 mm | Largo 3,300 mm</p>
+        <p><strong>Características técnicas:</strong></p>
+        <ul>
+            <li>Consumo de energía: 20 kW y 52.63 A</li>
+            <li>Sistema de lubricación: Automático</li>
+            <li>Velocidad de rotación: 10–150 rev/min</li>
+            <li>Número de pares trabajando: 2 pares</li>
+        </ul>
+        <p><strong>Función:</strong> Carga de horma | Conformado de calzado | Enfriamiento | Descarga de horma</p>
+        <p><strong>Próximo mantenimiento:</strong> 05/12/2025</p>
+    </div>`,
+    mantenimiento:`<h3>Plan de Mantenimiento</h3>
+    <table class="tabla-mantenimiento">
+        <tr>
+            <th>Operación</th><th>1M</th><th>2M</th><th>3T</th><th>6M</th><th>1A</th><th>2A</th><th>3A</th><th>5A</th>
+        </tr>
+        <tr><td>Limpieza profunda y sistema de sujeción</td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Revisar termostatos, resistencias y sensores</td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Verificar fugas de aire, aceite o fluido</td><td></td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Engrasar cadenas y rodamientos</td><td></td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Calibrar sistema de temperatura</td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Sustituir resistencias o componentes eléctricos</td><td></td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td></tr>
+        <tr><td>Cambiar sellos y juntas</td><td></td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td></tr>
+        <tr><td>Revisar sistema de seguridad</td><td></td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td></tr>
+    </table>`
+  },
+  {
+    registro:2,
+    ficha:`<h2>Máquina: Prensa hidráulica (Código: P-002, Registro: 2)</h2>
+    <h3>Ficha Técnica</h3>
+    <div class="datos-ficha">
+        <p><strong>Realizado por:</strong> Kevin Ramirez</p>
+        <p><strong>Fecha de ficha:</strong> 16/11/2025</p>
+        <p><strong>Ubicación:</strong> Planta Principal - Módulo 1</p>
+        <p><strong>Fabricante / Marca:</strong> HydraTech</p>
+        <p><strong>Modelo:</strong> HT-500</p>
+        <p><strong>Características generales:</strong> Peso 5,200 kg | Altura 2,100 mm | Ancho 1,800 mm | Largo 2,900 mm</p>
+        <p><strong>Características técnicas:</strong></p>
+        <ul>
+            <li>Consumo de energía: 15 kW y 41.2 A</li>
+            <li>Sistema de lubricación: Manual</li>
+            <li>Presión máxima: 500 bar</li>
+            <li>Tiempo de ciclo: 10 segundos</li>
+        </ul>
+        <p><strong>Función:</strong> Compresión de materiales | Formado de piezas metálicas | Ajuste de componentes</p>
+        <p><strong>Próximo mantenimiento:</strong> 08/12/2025</p>
+    </div>`,
+    mantenimiento:`<h3>Plan de Mantenimiento</h3>
+    <table class="tabla-mantenimiento">
+        <tr>
+            <th>Operación</th><th>1M</th><th>2M</th><th>3T</th><th>6M</th><th>1A</th><th>2A</th><th>3A</th><th>5A</th>
+        </tr>
+        <tr><td>Limpieza de residuos y polvo</td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Lubricar rodamientos y guías</td><td></td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Revisar nivel de aceite y presión</td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Inspeccionar mangueras y juntas</td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Cambiar aceite hidráulico</td><td></td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td></tr>
+        <tr><td>Verificar sistema de seguridad</td><td></td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td></tr>
+        <tr><td>Calibrar presión de trabajo</td><td></td><td></td><td></td><td></td><td></td><td>X</td><td></td><td></td></tr>
+    </table>`
+  },
+  {
+    registro:3,
+    ficha:`<h2>Máquina: Pespunte (Código: P-003, Registro: 3)</h2>
+    <h3>Ficha Técnica</h3>
+    <div class="datos-ficha">
+        <p><strong>Realizado por:</strong> Kevin Ramirez</p>
+        <p><strong>Fecha de ficha:</strong> 17/11/2025</p>
+        <p><strong>Ubicación:</strong> Planta Secundaria - Módulo 3</p>
+        <p><strong>Fabricante / Marca:</strong> SewingTech</p>
+        <p><strong>Modelo:</strong> ST-200</p>
+        <p><strong>Características generales:</strong> Peso 350 kg | Altura 1,300 mm | Ancho 800 mm | Largo 1,200 mm</p>
+        <p><strong>Características técnicas:</strong></p>
+        <ul>
+            <li>Consumo de energía: 1.2 kW y 5.4 A</li>
+            <li>Sistema de lubricación: Automático</li>
+            <li>Velocidad de puntada: 2,500 puntadas/min</li>
+            <li>Tipo de hilo: N° 20-40</li>
+        </ul>
+        <p><strong>Función:</strong> Cosido resistente en calzado | Fijación de refuerzos | Cierre de costuras</p>
+        <p><strong>Próximo mantenimiento:</strong> 10/12/2025</p>
+    </div>`,
+    mantenimiento:`<h3>Plan de Mantenimiento</h3>
+    <table class="tabla-mantenimiento">
+        <tr>
+            <th>Operación</th><th>1M</th><th>2M</th><th>3T</th><th>6M</th><th>1A</th><th>2A</th><th>3A</th><th>5A</th>
+        </tr>
+        <tr><td>Limpiar aguja y alojamiento</td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Revisar tensión de hilo</td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Lubricar partes móviles</td><td></td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Inspeccionar motor de puntada</td><td></td><td></td><td>X</td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Cambiar aguja y pie</td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Revisar sistema eléctrico</td><td></td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td></tr>
+    </table>`
+  },
+  {
+    registro:4,
+    ficha:`<h2>Máquina: Prensa neumática (Código: P-004, Registro: 4)</h2>
+    <h3>Ficha Técnica</h3>
+    <div class="datos-ficha">
+        <p><strong>Realizado por:</strong> Kevin Ramirez</p>
+        <p><strong>Fecha de ficha:</strong> 18/11/2025</p>
+        <p><strong>Ubicación:</strong> Planta Principal - Módulo 2</p>
+        <p><strong>Fabricante / Marca:</strong> AirPress</p>
+        <p><strong>Modelo:</strong> AP-300</p>
+        <p><strong>Características generales:</strong> Peso 1,800 kg | Altura 1,900 mm | Ancho 1,500 mm | Largo 2,200 mm</p>
+        <p><strong>Características técnicas:</strong></p>
+        <ul>
+            <li>Consumo de energía: 3 kW y 13.6 A</li>
+            <li>Sistema de lubricación: Automático</li>
+            <li>Presión máxima: 8 bar</li>
+            <li>Tiempo de ciclo: 5 segundos</li>
+        </ul>
+        <p><strong>Función:</strong> Aplicación de adhesivos | Fijación de suelas | Empalme de piezas</p>
+        <p><strong>Próximo mantenimiento:</strong> 12/12/2025</p>
+    </div>`,
+    mantenimiento:`<h3>Plan de Mantenimiento</h3>
+    <table class="tabla-mantenimiento">
+        <tr>
+            <th>Operación</th><th>1M</th><th>2M</th><th>3T</th><th>6M</th><th>1A</th><th>2A</th><th>3A</th><th>5A</th>
+        </tr>
+        <tr><td>Limpiar superficie de presión</td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Verificar presión de aire</td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Inspeccionar mangueras neumáticas</td><td></td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Lubricar válvulas</td><td></td><td></td><td>X</td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Cambiar filtros de aire</td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Revisar sistema de seguridad</td><td></td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td></tr>
+    </table>`
+  },
+  {
+    registro:5,
+    ficha:`<h2>Máquina: Montar talón (Código: P-005, Registro: 5)</h2>
+    <h3>Ficha Técnica</h3>
+    <div class="datos-ficha">
+        <p><strong>Realizado por:</strong> Kevin Ramirez</p>
+        <p><strong>Fecha de ficha:</strong> 19/11/2025</p>
+        <p><strong>Ubicación:</strong> Planta Secundaria - Módulo 3</p>
+        <p><strong>Fabricante / Marca:</strong> HeelTech</p>
+        <p><strong>Modelo:</strong> HT-150</p>
+        <p><strong>Características generales:</strong> Peso 450 kg | Altura 1,400 mm | Ancho 900 mm | Largo 1,300 mm</p>
+        <p><strong>Características técnicas:</strong></p>
+        <ul>
+            <li>Consumo de energía: 0.8 kW y 3.6 A</li>
+            <li>Sistema de lubricación: Manual</li>
+            <li>Velocidad de montaje: 15 talones/min</li>
+            <li>Tipo de talón: Plástico y cuero</li>
+        </ul>
+        <p><strong>Función:</strong> Colocación de talones | Fijación con clavos/adhesivos | Ajuste de altura</p>
+        <p><strong>Próximo mantenimiento:</strong> 15/12/2025</p>
+    </div>`,
+    mantenimiento:`<h3>Plan de Mantenimiento</h3>
+    <table class="tabla-mantenimiento">
+        <tr><th>Operación</th><th>1M</th><th>2M</th><th>3T</th><th>6M</th><th>1A</th><th>2A</th><th>3A</th><th>5A</th></tr>
+        <tr><td>Limpiar superficie de sujeción</td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Revisar ajuste de pinzas o sujeciones</td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Lubricar mecanismo de descenso</td><td></td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Inspeccionar sistema de adhesivos/clavos</td><td></td><td></td><td>X</td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Cambiar piezas de desgaste de sujeciones</td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Calibrar altura de montaje</td><td></td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td></tr>
+    </table>`
+  },
+  {
+    registro:6,
+    ficha:`<h2>Máquina: Cortar de puente (Código: P-006, Registro: 6)</h2>
+    <h3>Ficha Técnica</h3>
+    <div class="datos-ficha">
+        <p><strong>Realizado por:</strong> Kevin Ramirez</p>
+        <p><strong>Fecha de ficha:</strong> 20/11/2025</p>
+        <p><strong>Ubicación:</strong> Planta Principal - Módulo 1</p>
+        <p><strong>Fabricante / Marca:</strong> CutTech</p>
+        <p><strong>Modelo:</strong> CT-400</p>
+        <p><strong>Características generales:</strong> Peso 2,100 kg | Altura 2,000 mm | Ancho 2,500 mm | Largo 3,000 mm</p>
+        <p><strong>Características técnicas:</strong></p>
+        <ul>
+            <li>Consumo de energía: 5 kW y 22.7 A</li>
+            <li>Sistema de lubricación: Automático</li>
+            <li>Velocidad de corte: 10 m/min</li>
+            <li>Tipo de material: Cuero, tela, plástico</li>
+        </ul>
+        <p><strong>Función:</strong> Corte de piezas de calzado | Alineación de patrones | Corte de formas complejas</p>
+        <p><strong>Próximo mantenimiento:</strong> 18/12/2025</p>
+    </div>`,
+    mantenimiento:`<h3>Plan de Mantenimiento</h3>
+    <table class="tabla-mantenimiento">
+        <tr><th>Operación</th><th>1M</th><th>2M</th><th>3T</th><th>6M</th><th>1A</th><th>2A</th><th>3A</th><th>5A</th></tr>
+        <tr><td>Limpiar mesa de corte y cuchilla</td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Revisar tensión de banda de corte (si aplica)</td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Lubricar carriles de movimiento</td><td></td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Afilar cuchilla o cambiar banda de corte</td><td></td><td></td><td>X</td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Revisar alineación de cuchilla</td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Inspeccionar sistema de control de patrones</td><td></td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td></tr>
+    </table>`
+  },
+  {
+    registro:7,
+    ficha:`<h2>Máquina: Flejadora (Código: P-007, Registro: 7)</h2>
+    <h3>Ficha Técnica</h3>
+    <div class="datos-ficha">
+        <p><strong>Realizado por:</strong> Kevin Ramirez</p>
+        <p><strong>Fecha de ficha:</strong> 21/11/2025</p>
+        <p><strong>Ubicación:</strong> Planta Secundaria - Módulo 3</p>
+        <p><strong>Fabricante / Marca:</strong> StrapTech</p>
+        <p><strong>Modelo:</strong> ST-50</p>
+        <p><strong>Características generales:</strong> Peso 200 kg | Altura 1,100 mm | Ancho 700 mm | Largo 1,000 mm</p>
+        <p><strong>Características técnicas:</strong></p>
+        <ul>
+            <li>Consumo de energía: 0.5 kW y 2.3 A</li>
+            <li>Sistema de lubricación: Manual</li>
+            <li>Velocidad de flejado: 8 piezas/min</li>
+            <li>Tipo de fleje: Nylon y poliéster</li>
+        </ul>
+        <p><strong>Función:</strong> Aplicación de flejes en suelas | Fijación de refuerzos en talones | Mejora de resistencia</p>
+        <p><strong>Próximo mantenimiento:</strong> 20/12/2025</p>
+    </div>`,
+    mantenimiento:`<h3>Plan de Mantenimiento</h3>
+    <table class="tabla-mantenimiento">
+        <tr><th>Operación</th><th>1M</th><th>2M</th><th>3T</th><th>6M</th><th>1A</th><th>2A</th><th>3A</th><th>5A</th></tr>
+        <tr><td>Limpiar rodillos y superficie de aplicación</td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Revisar tensión de fleje</td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Lubricar mecanismo de avance de fleje</td><td></td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Inspeccionar cuchilla de corte de fleje</td><td></td><td></td><td>X</td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Cambiar cuchilla de corte</td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Revisar sistema de calentamiento (si aplica)</td><td></td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td></tr>
+    </table>`
+  },
+  {
+    registro:8,
+    ficha:`<h2>Máquina: Cardar (Código: P-008, Registro: 8)</h2>
+    <h3>Ficha Técnica</h3>
+    <div class="datos-ficha">
+        <p><strong>Realizado por:</strong> Kevin Ramirez</p>
+        <p><strong>Fecha de ficha:</strong> 22/11/2025</p>
+        <p><strong>Ubicación:</strong> Planta Principal - Módulo 4</p>
+        <p><strong>Fabricante / Marca:</strong> CardTech</p>
+        <p><strong>Modelo:</strong> CT-250</p>
+        <p><strong>Características generales:</strong> Peso 3,200 kg | Altura 2,200 mm | Ancho 1,700 mm | Largo 2,800 mm</p>
+        <p><strong>Características técnicas:</strong></p>
+        <ul>
+            <li>Consumo de energía: 8 kW y 36.4 A</li>
+            <li>Sistema de lubricación: Automático</li>
+            <li>Velocidad de cardado: 5 m/min</li>
+            <li>Tipo de fibra: Lana, algodón, poliéster</li>
+        </ul>
+        <p><strong>Función:</strong> Desenrollado de fibras | Formación de lienzos | Mejora de textura</p>
+        <p><strong>Próximo mantenimiento:</strong> 22/12/2025</p>
+    </div>`,
+    mantenimiento:`<h3>Plan de Mantenimiento</h3>
+    <table class="tabla-mantenimiento">
+        <tr><th>Operación</th><th>1M</th><th>2M</th><th>3T</th><th>6M</th><th>1A</th><th>2A</th><th>3A</th><th>5A</th></tr>
+        <tr><td>Limpiar fibras residuales de rodillos</td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Revisar tensión de rodillos</td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Lubricar ejes de rodillos</td><td></td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Inspeccionar puntas de rodillos de cardado</td><td></td><td></td><td>X</td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Afilar puntas de rodillos</td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Cambiar rodillos desgastados</td><td></td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td></tr>
+    </table>`
+  },
+  {
+    registro:9,
+    ficha:`<h2>Máquina: Pespunte (Código: P-009, Registro: 9)</h2>
+    <h3>Ficha Técnica</h3>
+    <div class="datos-ficha">
+        <p><strong>Realizado por:</strong> Kevin Ramirez</p>
+        <p><strong>Fecha de ficha:</strong> 23/11/2025</p>
+        <p><strong>Ubicación:</strong> Planta Secundaria - Módulo 3</p>
+        <p><strong>Fabricante / Marca:</strong> SewingTech</p>
+        <p><strong>Modelo:</strong> ST-200 Plus</p>
+        <p><strong>Características generales:</strong> Peso 380 kg | Altura 1,350 mm | Ancho 850 mm | Largo 1,250 mm</p>
+        <p><strong>Características técnicas:</strong></p>
+        <ul>
+            <li>Consumo de energía: 1.5 kW y 6.8 A</li>
+            <li>Sistema de lubricación: Automático</li>
+            <li>Velocidad de puntada: 3,000 puntadas/min</li>
+            <li>Tipo de hilo: N° 18-38</li>
+        </ul>
+        <p><strong>Función:</strong> Cosido de detalles decorativos | Fijación de cierres | Cosido de costuras finas</p>
+        <p><strong>Próximo mantenimiento:</strong> 25/12/2025</p>
+    </div>`,
+    mantenimiento:`<h3>Plan de Mantenimiento</h3>
+    <table class="tabla-mantenimiento">
+        <tr><th>Operación</th><th>1M</th><th>2M</th><th>3T</th><th>6M</th><th>1A</th><th>2A</th><th>3A</th><th>5A</th></tr>
+        <tr><td>Limpiar aguja, alojamiento y platina</td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Revisar tensión de hilo y puntada</td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Lubricar partes móviles y motor</td><td></td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Inspeccionar motor de puntada y sistema de alimentación</td><td></td><td></td><td>X</td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Cambiar aguja, pie y platina</td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Revisar sistema eléctrico y cables</td><td></td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td></tr>
+        <tr><td>Calibrar velocidad de puntada</td><td></td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td></tr>
+    </table>`
+  },
+  {
+    registro:10,
+    ficha:`<h2>Máquina: Hojillar (Código: P-010, Registro: 10)</h2>
+    <h3>Ficha Técnica</h3>
+    <div class="datos-ficha">
+        <p><strong>Realizado por:</strong> Kevin Ramirez</p>
+        <p><strong>Fecha de ficha:</strong> 24/11/2025</p>
+        <p><strong>Ubicación:</strong> Planta Principal - Módulo 1</p>
+        <p><strong>Fabricante / Marca:</strong> EdgeTech</p>
+        <p><strong>Modelo:</strong> ET-100</p>
+        <p><strong>Características generales:</strong> Peso 500 kg | Altura 1,450 mm | Ancho 950 mm | Largo 1,350 mm</p>
+        <p><strong>Características técnicas:</strong></p>
+        <ul>
+            <li>Consumo de energía: 1 kW y 4.5 A</li>
+            <li>Sistema de lubricación: Manual</li>
+            <li>Velocidad de hojillado: 12 piezas/min</li>
+            <li>Tipo de material: Cuero y piel</li>
+        </ul>
+        <p><strong>Función:</strong> Afilado de bordes de cuero | Formado de bordes | Pulido de superficies</p>
+        <p><strong>Próximo mantenimiento:</strong> 28/12/2025</p>
+    </div>`,
+    mantenimiento:`<h3>Plan de Mantenimiento</h3>
+    <table class="tabla-mantenimiento">
+        <tr><th>Operación</th><th>1M</th><th>2M</th><th>3T</th><th>6M</th><th>1A</th><th>2A</th><th>3A</th><th>5A</th></tr>
+        <tr><td>Limpiar hojas, rodillos y superficie de trabajo</td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Revisar ajuste de hojas de hojillado</td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Lubricar mecanismo de ajuste de hojas</td><td></td><td>X</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Afilar hojas de hojillado</td><td></td><td></td><td>X</td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Inspeccionar sistema de pulido (si aplica)</td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>Cambiar hojas desgastadas</td><td></td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td></tr>
+        <tr><td>Calibrar ángulo de corte de hojas</td><td></td><td></td><td></td><td></td><td>X</td><td></td><td></td><td></td></tr>
+    </table>`
+  }
+];
+
+/* ===== Mostrar ficha o plan según registro consultado ===== */
+function mostrarFicha(registro){
+  const seccion = document.getElementById('fichaTecnica');
+  const plan = document.getElementById('planMantenimiento');
+  const datos = datosDetallados.find(x=>x.registro===registro);
+  if(!datos || !datos.ficha){
+    seccion.innerHTML = '<p>No hay ficha técnica disponible para esta máquina.</p>';
+  } else {
+    seccion.innerHTML = datos.ficha + `<div style="margin-top:12px"><button class="btn" onclick="volverAConsulta()">Regresar</button><button class="btn" onclick="volverMenuPrincipal()">Menú Principal</button></div>`;
+  }
+  seccion.classList.remove('hidden'); plan.classList.add('hidden');
+  seccion.scrollIntoView({behavior:'smooth'});
+}
+
+function mostrarMantenimiento(registro){
+  const seccion = document.getElementById('planMantenimiento');
+  const ficha = document.getElementById('fichaTecnica');
+  const datos = datosDetallados.find(x=>x.registro===registro);
+  if(!datos || !datos.mantenimiento){
+    seccion.innerHTML = '<p>No hay plan de mantenimiento disponible para esta máquina.</p>';
+  } else {
+    seccion.innerHTML = datos.mantenimiento + `<div style="margin-top:12px"><button class="btn" onclick="volverAConsulta()">Regresar</button><button class="btn" onclick="volverMenuPrincipal()">Menú Principal</button></div>`;
+  }
+  seccion.classList.remove('hidden'); ficha.classList.add('hidden');
+  seccion.scrollIntoView({behavior:'smooth'});
+}
+
+/* Navegación auxiliar */
+function volverAConsulta(){
+  document.getElementById('fichaTecnica').classList.add('hidden');
+  document.getElementById('planMantenimiento').classList.add('hidden');
+  document.getElementById('resultadoConsulta').scrollIntoView({behavior:'smooth'});
+}
+function volverMenuPrincipal(){
+  document.getElementById('fichaTecnica').classList.add('hidden');
+  document.getElementById('planMantenimiento').classList.add('hidden');
+  document.getElementById('resultadoConsulta').innerHTML='';
+  document.getElementById('busqueda').value='';
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+
+/* Inicializar */
+document.addEventListener('DOMContentLoaded', ()=>{ mostrarBD(); });
+</script>
+</body>
+</html>
